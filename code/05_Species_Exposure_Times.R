@@ -102,13 +102,13 @@ get_exposure_times<- function(x, consecutive_elements = 5){
   deexposure_null <- sapply(exposures, function(x){
     
     n_null <- n[1:length(2015:x)]
-    n_null <- c(rep(0, 5), n_null)
-    names(n_null) <- 2010 + seq_along(n_null) - 1L
+    n_null <- c(rep(0, consecutive_elements), n_null)
+    names(n_null) <- (2015L - consecutive_elements) + seq_along(n_null) - 1L
     
     rle_null <- rle(n_null)
     
     # Find runs of zeros with length >= 5
-    zeros_idx <- which(rle_null$values == 0 & rle_null$lengths >= 5)
+    zeros_idx <- which(rle_null$values == 0 & rle_null$lengths >= consecutive_elements)
     
     # If no qualifying runs found, return NA
     if (length(zeros_idx) == 0) {
@@ -122,7 +122,7 @@ get_exposure_times<- function(x, consecutive_elements = 5){
     last_zero_position <- sum(rle_null$lengths[1:last_zero])
     
     # Calculate the corresponding year
-    result <- 2010L + last_zero_position - 1L
+    result <- (2015L - consecutive_elements) + last_zero_position - 1L
     
     return(result)
   })
@@ -136,6 +136,8 @@ get_exposure_times<- function(x, consecutive_elements = 5){
 # test
 # .model <- models[1]
 # .group <- groups[1]
+
+ce <- 5 # consecutive years of exposure
 
 for(.model in models){
     for(.group in groups){
@@ -168,14 +170,14 @@ for(.model in models){
                               FUN = function(x){
                                 x |> 
                                   mutate(sum = rowSums(across(starts_with("2")))) |>
-                                  filter(sum >= 5) |>  # select only cells with >=5 exposure years 
+                                  filter(sum >= ce) |>  # select only cells with >=5 exposure years 
                                   select(-sum)
                               },
                               mc.cores = n_cores)
       
       result <- mclapply(X = raw_results, 
                          FUN = function(x){
-                           apply(x, 1, get_exposure_times)},
+                           apply(x, 1, get_exposure_times(consecutive_elements = ce))},
                          mc.cores = n_cores) |> 
         bind_rows() |> 
         na.omit() |> 
