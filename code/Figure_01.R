@@ -166,12 +166,13 @@ viridis_begin <- 0.4
 viridis_end <- 0.75
 
 mytheme <- theme(plot.margin = margin(b = 1, r = 0, l = 2, t = 1, unit = "lines"),
-                  panel.grid.major.y = element_line(linewidth = 0.2),
-                  panel.grid.minor.y = element_line(linewidth = 0.2),
+                  panel.grid.major.y = element_line(linewidth = 0.1),
+                  panel.grid.minor.y = element_line(linewidth = 0.1),
                   axis.text = element_text(size = 7),
                   axis.line.y = element_blank(),
                   axis.title.y = element_text(size = 8.6, vjust = 1),
                   axis.title.x = element_text(size = 8),
+                  axis.ticks = element_blank(),
                   legend.title = element_text(size = 7.5),
                   legend.text = element_text(size = 7),
                   strip.text = element_text(size = 7, face = "bold", colour = "white"),
@@ -191,16 +192,27 @@ plot_a <- plot_a_data |>
   theme_tidybayes() +
   mytheme; plot_a
 
+phylo_color <- alpha("#811c51", 0.8)
+
+phylopics <- data.frame(x = 1.8,
+                        y = c(0.04, 0.033, 0.028, 0.018, 0.015),
+                        group =  factor(c("Amphibians", "Reptiles", "Mammals", "Birds", "Fishes")),
+                        uuid = c("bd80bc51-460c-4dd9-8341-e5b460372efb", # amphibians
+                                 "264fa655-afd7-451c-8f27-e0a9557376e6", # reptiles
+                                 "1e606dbc-f881-4bd7-aaa5-01130f1fc6cc", # mammals
+                                 "157d3109-7124-413c-8362-3abcc6889a3f", # birds
+                                 "c90aa49b-d9c5-44a4-a709-4f8d9a33b559")) # fish
+
 plot_b <- plot_b_data  |>
   filter(dataset == "Full overshoot",
-         range_exposed == "≥80%") |> 
+         range_exposed == "≥80%") |>
   mutate(phase_num = ifelse(phase == "Warming", 1, 2.5)) |>  # adjust 2.5 for spacing
   ggplot(aes(x = phase_num, group = range_exposed, fill = phase)) +
-  
+
   # geom_point(aes(y = median_avg), size = 2.7, position = position_dodge(width = 0.3)) +
   geom_col(aes(y = median_avg), position = position_dodge(width = 1), width = 0.9) +
   geom_errorbar(aes(ymin = min_avg, ymax = max_avg), linewidth = 0.6,
-                width = 0, position = position_dodge(width = 1), 
+                width = 0, position = position_dodge(width = 1),
                 colour = "grey10") +
   geom_hline(yintercept = 0, colour = "grey50", linetype = "dashed") +
   coord_cartesian(clip = "off") +
@@ -210,13 +222,15 @@ plot_b <- plot_b_data  |>
   scale_x_continuous(breaks = c(1, 2.5),
                      limits = c(0.3, 3.2)) +
   labs(y = "Change in % of species exposed", x = "") +
+  geom_phylopic(data = phylopics, aes(x = x, y = y, uuid = uuid),
+                fill = phylo_color,
+                height = c(0.007, 0.009, 0.009, 0.009, 0.006), alpha = 1, inherit.aes = FALSE) +
   theme_tidybayes() +
   facet_wrap(~group, nrow = 1) +
   mytheme +
   theme(axis.title.x = element_blank(),
         axis.line.x = element_blank(),
-        axis.text.x = element_blank(),
-        axis.ticks = element_blank())
+        axis.text.x = element_blank())
 
 p <- plot_a + plot_b + plot_layout(nrow = 2, heights = c(0.7, 1)) + 
   plot_annotation(tag_levels = "a") &

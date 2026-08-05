@@ -86,33 +86,40 @@ all_combinations <- expand_grid(
 
 
 
-amph <- read_csv2(here("processed_data/species_data/attribute_tables/Amphibians.csv")) |> 
-  select(sci_name, category, SHAPE_Area) |> 
+amph <- read_csv2(here("processed_data/species_data/attribute_tables/Amphibians.csv")) |>
+  select(sci_name, category, SHAPE_Area) |>
   rename(range_size = SHAPE_Area)
 
-birds_cat <- read_csv("/Users/andreasschwarzmeyer/Downloads/species-filter-results/species-filter-results.csv") |> 
-  select(`Scientific name`, `RL Category`) |> 
-  rename(sci_name = `Scientific name`,
-          category = `RL Category`)
-
-bird <- read_csv2(here("processed_data/species_data/attribute_tables/Birds.csv")) |> 
-  select(sci_name, Shape_Area) |> 
-  rename(range_size = Shape_Area) |> 
-  left_join(birds_cat, by = "sci_name") |> 
-  na.omit() 
-  
-
-mamm <- read_csv2(here("processed_data/species_data/attribute_tables/Mammals.csv")) |> 
-  select(sci_name, category, SHAPE_Area) |> 
-  rename(range_size = SHAPE_Area)
-
-rept <- read_csv2(here("processed_data/species_data/attribute_tables/Reptiles.csv")) |> 
-  select(sci_name, category, SHAPE_Area) |> 
-  rename(range_size = SHAPE_Area)
-
-fish <- read_csv2(here("processed_data/species_data/attribute_tables/Fishes.csv")) |> 
-  select(sci_name, category, Shape_Area) |> 
+bird <- read_csv2(here("processed_data/species_data/attribute_tables/Birds.csv")) |>
+  select(sci_name, Shape_Area) |>
   rename(range_size = Shape_Area)
+
+mamm <- read_csv2(here("processed_data/species_data/attribute_tables/Mammals.csv")) |>
+  select(sci_name, category, SHAPE_Area) |>
+  rename(range_size = SHAPE_Area)
+
+rept <- read_csv2(here("processed_data/species_data/attribute_tables/Reptiles.csv")) |>
+  select(sci_name, category, SHAPE_Area) |>
+  rename(range_size = SHAPE_Area)
+
+fish <- read_csv2(here("processed_data/species_data/attribute_tables/Fishes.csv")) |>
+  select(sci_name, category, Shape_Area) |>
+  rename(range_size = Shape_Area)
+
+
+birds_cat <- read_excel(here("raw_data/species_data/range_maps_iucn/BIRDS/HBW-BirdLife_Checklist_v6b_Jul22/Handbook of the Birds of the World and BirdLife International Digital Checklist of the Birds of the World_Version_6b.xlsx"))
+colnames(birds_cat) <- birds_cat[2,]
+
+birds_cat <- birds_cat |>
+  slice(-c(1,2)) |>
+  select(`Scientific name`, `2022 IUCN Red List category`) |>
+  rename(sci_name = `Scientific name`,
+         category = `2022 IUCN Red List category`) |>
+  na.omit() |>
+  filter(category != "NR") |>
+  distinct()
+
+bird <- left_join(bird, birds_cat, by = "sci_name")
 
 
 df <- bind_rows(amph, bird, mamm, rept, fish) |> 
@@ -217,8 +224,8 @@ p <- p_before / p_during / p_rev +
 
 
 
-ggsave(here("figures/Figure_04.jpg"), 
-       p, 
+ggsave(here("figures/Figure_04.jpg"),
+       p,
        width = 4, height = 8, dpi = 800)
 
 

@@ -311,10 +311,12 @@ plot_lat <- data_lat |>
   geom_smooth(aes(weight = med_n_pops), method = "loess", se = FALSE, 
               orientation = "y", linewidth = 0.7, span = 2) +
   scale_y_continuous(breaks = seq(-80, 80, 20), limits = c(-80,80), labels = c(-80, "", -40, "", 0, "", 40, "", 80)) +
-  scale_x_reverse(limits = c(0.3, -0.66)) +
+  scale_x_reverse(limits = c(0.3, -0.66), labels = label_number(drop0trailing = TRUE)) +
   scale_colour_manual(values = c("Land" = "#FF6347", "Ocean" = "turquoise4"),
                       name = "") +
-  coord_cartesian(expand = FALSE)+
+  coord_cartesian(expand = FALSE) +
+  geom_vline(xintercept = 0, linetype = 2, alpha = 0.5, linewidth = 0.3) +
+
   labs(x = "Difference in global\nwarming level (°C)", y = "Latitude (°)") +
   theme_tidybayes() +
   theme(legend.position = "inside",
@@ -324,7 +326,7 @@ plot_lat <- data_lat |>
         legend.background = element_blank(),
         axis.title = element_text(size = 7.5),
         axis.title.y = element_text(vjust = -3),
-        axis.text = element_text(size = 7)) +
+        axis.text = element_text(size = 6)) +
   guides(colour = guide_legend(override.aes = list(fill = NA)))
 
 
