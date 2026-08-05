@@ -73,7 +73,7 @@ prepare_climate_data <- function(data, r_template, realm = "land"){
 
 for(.model in models){
   for(.variable in variables){
-    
+
     tic(glue("-- Running time: {.model} {.variable}"))
     
     netcdfs_tmp <- grepv(.variable, netcdfs)
@@ -107,19 +107,45 @@ for(.model in models){
   
       }
     
-    result <- result |> 
-      pivot_longer(-1, names_to = "year", values_to = "temp") |> 
+    # long table of annual temperature (°C), one row per grid cell and year
+    result_long <- result |>
+      pivot_longer(-1, names_to = "year", values_to = "temp") |>
       mutate(world_id = as.integer(world_id),
-             year = as.integer(year),
-             temp = as.integer(round(temp, 3) * 1000))
+             year = as.integer(year))
+
+    # annual temperature matrix: temperature stored as integer (°C x 1000)
+    result_annual <- result_long |>
+      mutate(temp = as.integer(round(temp, 3) * 1000))
+
+    saveRDS(result_annual,
+            here(glue("processed_data/climate_data/temperature_matrices/{.variable}_temp_mat_{.model}.rds")))
+
     
     toc()
-    
-    saveRDS(result, here(glue("processed_data/climate_data/temperature_matrices/{.variable}_temp_mat_{.model}.rds")))
-    
-  }  
+
+  }
 }
 
+# 20-year rolling average matrices: temperature stored as integer (°C x 1000)
+
+for(.model in models){
+  for(.variable in variables){
+
+    dat <- readRDS(here(glue("processed_data/climate_data/temperature_matrices/{.variable}_temp_mat_{.model}.rds")))
+
+    result_rolling <- dat |>
+      arrange(world_id, year) |>
+      group_by(world_id) |>
+      mutate(temp = temp / 1000) |> 
+      mutate(temp = rollapply(temp, width = 20, FUN = mean, align = "center", fill = NA)) |>
+      ungroup() |>
+      mutate(temp = as.integer(round(temp, 3) * 1000))
+
+    saveRDS(result_rolling,
+            here(glue("processed_data/climate_data/temperature_matrices_rolling_avg_20yr/{.variable}_temp_mat_{.model}.rds")))
+
+    }
+  }
 
 # global warming levels ----
 

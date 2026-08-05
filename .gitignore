@@ -15,8 +15,13 @@ presentation/
 processed_data/
 raw_data/
 results/
+results/sensitivity
 pdfs/
 code/archive/
+code/variability_experiment/
 Overshoot/
 tables/
 ms/
+CLAUDE.md
+.claude/
+Rplots.pdf
