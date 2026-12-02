@@ -16,8 +16,8 @@ source("code/00_Packages.R")
 #
 # Panels a-c are read from tables/table_sensitivity_asymmetry.xlsx and
 # tables/table_sensitivity_reversibility.xlsx, written by
-# code/sensitivity/s07_Sensitivity_Comparison.R (which itself needs
-# code/sensitivity/s05_Species_Exposure_Times.R and s06_Calculate_Risk.R to
+# code/09_Sensitivity_Comparison.R (which itself needs
+# code/07_Sensitivity_Exposure_Times.R and 08_Sensitivity_Risk.R to
 # have been run first). Panel d is built directly from the raw exposure-times
 # (baseline results/ + results_sensitivity/), as in Figure_03.R.
 # =============================================================================
@@ -322,7 +322,7 @@ p <- (pa / pb / pc / pd) +
 
 
 ggsave(
-  here("figures/ED_FIgure_05.jpg"),
+  here("figures/ED_Figure_05.jpg"),
   p,
   width = 18,
   height = 23,
@@ -339,5 +339,5 @@ gwl_box |>
   as.data.frame() |>
   print(digits = 2)
 cat(
-  "\nDONE: ED_Figure_05.R -> figures/ED_consecutive_robustness.jpg\n"
+  "\nDONE: ED_Figure_05.R -> figures/ED_Figure_05.jpg\n"
 )

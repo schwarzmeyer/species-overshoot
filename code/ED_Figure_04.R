@@ -1,6 +1,6 @@
 # ED FIGURE 4 - additional cooling required for de-exposure, per model
 source("code/00_Packages.R")
-source("code/functions/tibble_to_raster.R")
+source("code/tibble_to_raster.R")
 
 models <- c("ACCESS-ESM1-5", "CNRM-ESM2-1", "GISS-E2-1-G", "IPSL-CM6A-LR", "MRI-ESM2-0")
 
@@ -9,7 +9,7 @@ overshoot <- readRDS(here("processed_data/climate_data/overshoot_times/overshoot
 
 # =============================================================================
 # 1. Additional cooling required for de-exposure, per exposed grid cell.
-#    Main analysis. Paper sign: negative value = de-exposure needed extra cooling.
+#    Negative value = de-exposure needed additional cooling.
 # =============================================================================
 
 exposure_files <- list.files(here("results/species_exposure_times"), pattern = ".rds", full.names = TRUE)
@@ -24,9 +24,8 @@ exposure <- map_dfr(exposure_files, readRDS) |>
 
 
 # =============================================================================
-# 2. Additional cooling per grid cell, per model. This is what Fig 3c shows as a
-#    median across the five models. Here we keep the models separate to show how
-#    different they are. Only well-sampled cells (>= 5 species), as in Fig 3.
+# 2. Additional cooling per grid cell, per model. Only grid cells with >= 5
+#    exposed species.
 # =============================================================================
 
 cooling_per_cell <- exposure |>
@@ -46,7 +45,7 @@ template_df <- as.data.frame(r_template, xy = TRUE) |>
   rename(lon = x, lat = y)
 
 # latitude profile: median additional cooling in 2° latitude bands, per model and
-# realm. Same idea as Fig 3e, but one profile per model instead of the median.
+# realm.
 cooling_by_lat <- cooling_per_cell |>
   left_join(template_df, by = "world_id") |>
   mutate(realm   = if_else(realm == "tos", "Ocean", "Land"),
@@ -60,7 +59,7 @@ cooling_by_lat <- cooling_per_cell |>
 
 # =============================================================================
 # 3. One row per model: the map of additional cooling, with its latitude profile
-#    next to it (as in Fig 3c + Fig 3e of the main paper).
+#    next to it.
 # =============================================================================
 
 world   <- st_transform(ne_countries(returnclass = "sf"), "+proj=robin")
@@ -74,7 +73,7 @@ for (.model in models) {
 
   # --- map of additional cooling for this model ---
   # land and ocean are rasterised separately (some coastal cells exist in both
-  # grids); ocean is drawn first, land on top, exactly as Fig 3c does.
+  # grids); ocean is drawn first, land on top.
   raster_land <- cooling_per_cell |>
     filter(model == .model, realm == "tas") |>
     tibble_to_raster("additional_cooling", robin = TRUE)
@@ -100,7 +99,7 @@ for (.model in models) {
           panel.grid = element_blank(),
           plot.title = element_text(face = "bold", size = 9))
 
-  # --- latitude profile for this model, same style as Fig 3e ---
+  # --- latitude profile for this model ---
   lat <- cooling_by_lat |>
     filter(model == .model) |>
     ggplot(aes(x = additional_cooling, y = lat_bin, colour = realm)) +

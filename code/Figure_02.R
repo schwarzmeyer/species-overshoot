@@ -1,11 +1,11 @@
 # FIGURE 2
 source("code/00_packages.R")
-source("code/functions/tibble_to_raster.R")
+source("code/tibble_to_raster.R")
 
 groups <- c("Amphibians", "Birds", "Mammals", "Reptiles", "Fishes")
 
 ###### Load data  -----------------
-risk_data <- readRDS(here("results/risk/risk_thresholds_models_v2.rds"))
+risk_data <- readRDS(here("results/risk/risk_thresholds_models.rds"))
 
 dat <- list.files(
   here("results/species_exposure_times/"),

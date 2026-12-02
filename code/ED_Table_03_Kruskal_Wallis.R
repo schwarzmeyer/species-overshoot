@@ -1,9 +1,6 @@
 source("code/00_packages.R")
 
-# this script calculates the proportion of range exposed and the duration of exposure
-# the script is also divided in two parts:
-# one calculate risk using the whole data time series.
-# the other spliting the data at different global warming levels.
+# Kruskal-Wallis and Dunn tests across IUCN categories (Fig. 4 text) -> Extended Data Table 3
 
 # load data
 files <- list.files(
@@ -154,11 +151,21 @@ amph <- read_csv2(here(
   select(sci_name, category, SHAPE_Area) |>
   rename(range_size = SHAPE_Area)
 
-birds_cat <- read_csv(
-  "/Users/andreasschwarzmeyer/Downloads/species-filter-results/species-filter-results.csv"
-) |>
-  select(`Scientific name`, `RL Category`) |>
-  rename(sci_name = `Scientific name`, category = `RL Category`)
+birds_cat <- read_excel(here(
+  "raw_data/species_data/range_maps_iucn/BIRDS/HBW-BirdLife_Checklist_v6b_Jul22/Handbook of the Birds of the World and BirdLife International Digital Checklist of the Birds of the World_Version_6b.xlsx"
+))
+colnames(birds_cat) <- birds_cat[2, ]
+
+birds_cat <- birds_cat |>
+  slice(-c(1, 2)) |>
+  select(`Scientific name`, `2022 IUCN Red List category`) |>
+  rename(
+    sci_name = `Scientific name`,
+    category = `2022 IUCN Red List category`
+  ) |>
+  na.omit() |>
+  filter(category != "NR") |>
+  distinct()
 
 bird <- read_csv2(here(
   "processed_data/species_data/attribute_tables/Birds.csv"
@@ -300,7 +307,7 @@ dunn_reversibility <- dunn_test(
 ) |>
   mutate(variable = "Reversibility of exposure by the end of the overshoot")
 
-table_s3 <- bind_rows(dunn_before, dunn_during, dunn_reversibility) |>
+ed_table_03 <- bind_rows(dunn_before, dunn_during, dunn_reversibility) |>
   mutate(
     comparison = paste(group1, "vs.", group2),
     p.adj = round(p.adj, 4),
@@ -315,4 +322,4 @@ table_s3 <- bind_rows(dunn_before, dunn_during, dunn_reversibility) |>
     Significance = p.adj.signif
   )
 
-write_xlsx(table_s3, here("tables/table_s3.xlsx"))
+write_xlsx(ed_table_03, here("tables/ED_Table_03.xlsx"))

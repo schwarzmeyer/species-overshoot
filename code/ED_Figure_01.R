@@ -1,4 +1,4 @@
-# Currently Figure S1
+# Extended Data Fig. 1
 
 # calculate pre-industrial averages for each model
 global_temp_avg <- readRDS(here("processed_data/climate_data/global_averages/global_averages.rds"))

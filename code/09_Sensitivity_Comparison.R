@@ -4,26 +4,14 @@ source("code/00_Packages.R")
 # Sensitivity analysis: robustness of the main results to `consecutive_elements`
 #
 # The main analysis defines exposure/de-exposure using a minimum run of 5
-# consecutive years (consecutive_elements = 5). Here we re-create the paper's
-# own figure panels for consecutive_elements = 2, 5, 10 and 20, so each panel is
-# directly comparable to the published figure:
+# consecutive years (consecutive_elements = 5). Here the Fig 1b, 2a, 3a and 3b
+# summaries are recomputed for other consecutive_elements values.
 #
-#   Fig 1b  -> figures/sensitivity/Fig1b_sensitivity.jpg  (exposure vs de-exposure rate)
-#   Fig 2a  -> figures/sensitivity/Fig2a_sensitivity.jpg  (% at risk at 2C start/peak/end)
-#   Fig 3a  -> figures/sensitivity/Fig3a_sensitivity.jpg  (cooling-requirement categories)
-#   Fig 3b  -> figures/sensitivity/Fig3b_sensitivity.jpg  (GWL difference distribution)
-#
-# Each figure keeps the original panel's geometry, palette and scales; the only
-# addition is a facet row per consecutive_elements value. Scales are shared
-# across rows so the rows can be compared against each other.
-#
-# Tables:
+# Tables (read by ED_Figure_05.R):
 #   tables/table_sensitivity_asymmetry.xlsx      (full per-model detail)
 #   tables/table_sensitivity_reversibility.xlsx  (2 sheets: net_increase, cooling_required)
 #
-# NOTE: baseline (ce = 5) is read from results/; alternatives from results_sensitivity/.
-#       results/risk/risk_thresholds_models.rds is identical to the *_v2 file used by
-#       the paper's figures, so the ce = 5 row reproduces the published numbers exactly.
+# Baseline (ce = 5) is read from results/; alternatives from results_sensitivity/.
 # =============================================================================
 
 ce_levels <- c(2, 5, 10, 20)
@@ -164,7 +152,7 @@ recode_range <- function(x) {
   )
 }
 
-# per-model asymmetry table (mirrors Tables.R table_s1)
+# per-model asymmetry table (mirrors ED_Tables_01_02.R ed_table_01)
 asym_table_from <- function(rrc) {
   rrc |>
     group_by(dataset, model, group, range_exposed, phase) |>
@@ -470,4 +458,4 @@ write_xlsx(
 )
 
 
-cat("\nDONE: s07_Sensitivity_Comparison.R\n")
+cat("\nDONE: 09_Sensitivity_Comparison.R\n")

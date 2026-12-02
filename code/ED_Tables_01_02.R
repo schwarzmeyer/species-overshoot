@@ -1,6 +1,6 @@
 source("code/00_packages.R")
 
-# TABLE S1
+# Extended Data Table 1
 # load data
 risk_data <- readRDS(here("results/risk/risk_thresholds_models.rds"))
 gwl_thresholds <- readRDS(here(
@@ -88,9 +88,8 @@ risk_rate_combined <- bind_rows(
 )
 
 
-# Extended data table s1
 
-table_s1 <- risk_rate_combined |>
+ed_table_01 <- risk_rate_combined |>
   group_by(dataset, model, group, range_exposed, phase) |>
   summarise(mean_rate = mean(rate), .groups = "drop") |>
   mutate(
@@ -117,10 +116,10 @@ table_s1 <- risk_rate_combined |>
     Asymmetry = ratio
   )
 
-write_xlsx(table_s1, here("tables/table_s1.xlsx"))
+write_xlsx(ed_table_01, here("tables/ED_Table_01.xlsx"))
 
 
-# TABLE S2
+# Extended Data Table 2
 
 risk_data_ce10 <- readRDS(here("results_sensitivity/risk/consecutive_10/risk_thresholds_models.rds")) |>
   mutate(consecutive_years = 10)
@@ -185,7 +184,7 @@ risk_rate_combined_s2 <- bind_rows(
 )
 
 
-table_s2 <- risk_rate_combined_s2 |>
+ed_table_02 <- risk_rate_combined_s2 |>
   group_by(consecutive_years, dataset, model, group, range_exposed, phase) |>
   summarise(mean_rate = mean(rate), .groups = "drop") |>
   mutate(
@@ -208,4 +207,4 @@ table_s2 <- risk_rate_combined_s2 |>
     Asymmetry = ratio
   )
 
-write_xlsx(table_s2, here("tables/table_s2.xlsx"))
+write_xlsx(ed_table_02, here("tables/ED_Table_02.xlsx"))

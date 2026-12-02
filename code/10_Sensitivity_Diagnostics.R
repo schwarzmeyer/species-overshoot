@@ -1,7 +1,7 @@
 source("code/00_Packages.R")
 
 # =============================================================================
-# s08 - Is exposure/de-exposure driven by the warming/cooling TREND (signal),
+# 10 - Is exposure/de-exposure driven by the warming/cooling TREND (signal),
 #       or by interannual variability (noise)?
 #
 # Rationale: a de-exposure event that occurs while the planet is still warming
@@ -10,15 +10,11 @@ source("code/00_Packages.R")
 # minimum-run criterion (consecutive_elements), is therefore a direct,
 # outcome-independent diagnostic of how noise-contaminated a given criterion is.
 #
-# NOTE ON CODING. The published Fig 3 uses a 3-way split in which
-#   gwl_diff <= 0.05  ->  "Additional cooling not required"
-# This merges two very different situations:
-#   (a) de-exposure at effectively the SAME warming level (|gwl_diff| <= 0.05)
-#   (b) de-exposure at a HIGHER warming level (gwl_diff < -0.05), i.e. while
-#       still warming -> a pure variability signature.
-# Here we keep both the published 3-way coding (code3) and a 4-way split (code4)
-# that separates (a) from (b), because that distinction is exactly what the
-# noise argument turns on.
+# Outcome categories. Figure_03.R classifies events with gwl_diff <= 0.05 as
+# "Additional cooling not required", i.e. de-exposure at the same or a higher
+# global warming level (code3). code4 splits that category into:
+#   (a) de-exposure at the same warming level (|gwl_diff| <= 0.05)
+#   (b) de-exposure at a higher warming level (gwl_diff < -0.05)
 #
 # NOTE ON DURATION. Events that never de-expose are encoded deexposure = 2221,
 # so their `duration` is a censored (2221 - exposure) value, not a real duration.
@@ -271,4 +267,4 @@ write_xlsx(
   here("tables/table_sensitivity_diagnostics.xlsx")
 )
 
-cat("\nDONE: s08_Investigate_CEs.R\n")
+cat("\nDONE: 10_Sensitivity_Diagnostics.R\n")

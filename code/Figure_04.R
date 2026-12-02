@@ -1,9 +1,6 @@
 source("code/00_packages.R")
 
-# this script calculates the proportion of range exposed and the duration of exposure
-# the script is also divided in two parts:
-# one calculate risk using the whole data time series.
-# the other spliting the data at different global warming levels.
+# Figure 4: range exposed before and during the 2°C overshoot, and reversibility, by IUCN category
 
 
 

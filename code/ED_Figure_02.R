@@ -1,4 +1,4 @@
-# FIGURE 1
+# Extended Data Fig. 2
 source("code/00_packages.R")
 
 
@@ -162,7 +162,7 @@ p <- plot_data_filtered |>
 p
 
 ggsave(
-  filename = here("figures/ED_Figure_02.png"),
+  filename = here("figures/ED_Figure_02.jpg"),
   p,
   width = 8,
   height = 8,

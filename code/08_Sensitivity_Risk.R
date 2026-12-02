@@ -5,7 +5,7 @@ source("code/00_packages.R")
 # one calculate risk using the whole data time series.
 # the other spliting the data at different global warming levels.
 
-# sensitivity: iterate over the same minimum-run thresholds used in s05
+# sensitivity: iterate over the same minimum-run thresholds used in 07_Sensitivity_Exposure_Times.R
 consecutive_elements <- c(2, 10, 20)
 
 # load data (range maps and climate data are independent of consecutive_elements)
@@ -107,7 +107,7 @@ saveRDS(gwl_thresholds, here("processed_data/climate_data/global_averages/gwl_th
 
 for(.consecutive_element in consecutive_elements){
 
-  # exposure times for this consecutive_elements value (produced by s05)
+  # exposure times for this consecutive_elements value (produced by 07_Sensitivity_Exposure_Times.R)
   files <- list.files(here(glue("results_sensitivity/species_exposure_times/consecutive_{.consecutive_element}")),
                       full.names = TRUE, rec = FALSE, pattern = ".rds")
 
