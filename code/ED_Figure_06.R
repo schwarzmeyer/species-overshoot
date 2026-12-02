@@ -3,8 +3,8 @@ source("code/00_Packages.R")
 models <- c(
   "ACCESS-ESM1-5",
   "CNRM-ESM2-1",
-  "GISS-E2-1-G",
   "IPSL-CM6A-LR",
+  "GISS-E2-1-G",
   "MRI-ESM2-0"
 )
 
