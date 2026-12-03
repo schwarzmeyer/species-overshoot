@@ -1,343 +1,293 @@
-# ED FIGURE 5 - robustness of the main findings to consecutive_elements (5, 10, 20 years)
 source("code/00_Packages.R")
 
-# =============================================================================
-# Extended Data robustness figure: sensitivity of the three main findings to the
-# exposure/de-exposure criterion (consecutive_elements).
-#
-# Panels a-c: the three main findings at criteria 5, 10 and 20 years, for
-#             All species and each vertebrate group (median across 5 models,
-#             error bars = model range).
-#   a  warming vs cooling rate  (Fig 1b) - the asymmetry
-#   b  net change in % at risk over a 2C overshoot (Fig 2a) - irreversibility
-#   c  % of events requiring additional cooling (Fig 3a)
-#   d  difference in global warming level at exposure and de-exposure (Fig 3b),
-#      per climate model, at criteria 5, 10 and 20 years.
-#
-# Panels a-c are read from tables/table_sensitivity_asymmetry.xlsx and
-# tables/table_sensitivity_reversibility.xlsx, written by
-# code/09_Sensitivity_Comparison.R (which itself needs
-# code/07_Sensitivity_Exposure_Times.R and 08_Sensitivity_Risk.R to
-# have been run first). Panel d is built directly from the raw exposure-times
-# (baseline results/ + results_sensitivity/), as in Figure_03.R.
-# =============================================================================
-
-group_levels <- c(
-  "All species",
-  "Amphibians",
-  "Reptiles",
-  "Mammals",
-  "Birds",
-  "Fishes"
+models <- c(
+  "ACCESS-ESM1-5",
+  "CNRM-ESM2-1",
+  "IPSL-CM6A-LR",
+  "GISS-E2-1-G",
+  "MRI-ESM2-0"
 )
-pct1 <- label_percent(scale = 1, accuracy = 1) # value already in percent points
 
-os <- readRDS(here(
+overshoot <- readRDS(here(
   "processed_data/climate_data/overshoot_times/overshoot_times.rds"
 ))
 
-# ---- panel a: asymmetry (warming vs cooling rate, >=80%, Full overshoot) -----
-asym <- read_xlsx(here("tables/table_sensitivity_asymmetry.xlsx")) |>
-  filter(
-    Data == "Full overshoot",
-    `Range exposure` == "≥80%",
-    `Consecutive years` %in% c(5, 10, 20)
-  ) |>
-  pivot_longer(
-    c(`Change per 0.1°C warming`, `Change per 0.1°C cooling`),
-    names_to = "phase",
-    values_to = "rate"
-  ) |>
-  mutate(phase = ifelse(str_detect(phase, "warming"), "Warming", "Cooling")) |>
-  group_by(Group, ce = `Consecutive years`, phase) |>
-  summarise(
-    med = median(rate),
-    lo = min(rate),
-    hi = max(rate),
-    .groups = "drop"
-  ) |>
-  mutate(
-    Group = factor(Group, levels = group_levels),
-    phase = factor(phase, levels = c("Warming", "Cooling")),
-    ce = factor(ce, levels = c(5, 10, 20))
-  )
+ks <- c(0, 0.5, 1, 2)
+diff_threshold <- 0.05
 
-# ---- panel b: % at risk at 2C start / peak / end (Fig 2a bars) ---------------
-netinc <- read_xlsx(
-  here("tables/table_sensitivity_reversibility.xlsx"),
-  sheet = "net_increase"
-) |>
-  filter(`Consecutive years` %in% c(5, 10, 20)) |>
-  pivot_longer(
-    c(
-      `% at risk at 2°C (warming)`,
-      `% at risk at peak`,
-      `% at risk at 2°C (cooling)`
-    ),
-    names_to = "threshold",
-    values_to = "pct"
+classify_k <- function(.k) {
+  list.files(
+    here(glue("results/variability_experiment/species_exposure_times/k_{.k}")),
+    pattern = ".rds",
+    full.names = TRUE
   ) |>
-  mutate(
-    threshold = recode(
-      threshold,
-      `% at risk at 2°C (warming)` = "When 2°C overshoot starts",
-      `% at risk at peak` = "Peak temperature",
-      `% at risk at 2°C (cooling)` = "When 2°C overshoot ends"
-    ),
-    threshold = factor(
-      threshold,
-      levels = c(
-        "When 2°C overshoot starts",
-        "Peak temperature",
-        "When 2°C overshoot ends"
-      )
+    map_dfr(
+      ~ readRDS(.x) |>
+        select(
+          model,
+          group,
+          species,
+          world_id,
+          exposure,
+          exposure_gwl,
+          deexposure_gwl
+        )
+    ) |>
+    left_join(overshoot |> select(model, begin_os, end_os), by = "model") |>
+    filter(exposure >= begin_os & exposure <= end_os) |>
+    mutate(
+      gwl_diff = exposure_gwl - deexposure_gwl,
+      code = case_when(
+        gwl_diff <= diff_threshold ~ "Additional cooling not required",
+        gwl_diff > diff_threshold ~ "De-exposure required additional cooling"
+      ),
+      code = ifelse(is.na(deexposure_gwl), "No de-exposure", code),
+      k = .k
     )
-  ) |>
-  group_by(Group, ce = `Consecutive years`, threshold) |>
-  summarise(
-    med = median(pct),
-    lo = min(pct),
-    hi = max(pct),
-    .groups = "drop"
-  ) |>
-  mutate(
-    Group = factor(Group, levels = group_levels),
-    ce = factor(ce, levels = c(5, 10, 20))
-  )
+}
 
-# ---- panel c: de-exposure cooling categories (Fig 3a bars) ------------------
-cool_cats <- c(
+mech_dat <- map_dfr(ks, classify_k)
+
+cats <- c(
   "No de-exposure",
   "Additional cooling not required",
   "De-exposure required additional cooling"
 )
-cooling <- read_xlsx(
-  here("tables/table_sensitivity_reversibility.xlsx"),
-  sheet = "cooling_required"
-) |>
-  filter(`Consecutive years` %in% c(5, 10, 20)) |>
-  pivot_longer(all_of(cool_cats), names_to = "code", values_to = "pct") |>
-  mutate(code = factor(code, levels = cool_cats)) |>
-  group_by(Group, ce = `Consecutive years`, code) |>
-  summarise(
-    med = median(pct),
-    lo = min(pct),
-    hi = max(pct),
-    .groups = "drop"
-  ) |>
+
+mech_by_model <- mech_dat |>
+  group_by(model, k) |>
+  count(code) |>
+  mutate(n_perc = n / sum(n)) |>
+  ungroup() |>
   mutate(
-    Group = factor(Group, levels = group_levels),
-    ce = factor(ce, levels = c(5, 10, 20))
+    model = factor(model, levels = models),
+    code = factor(code, levels = cats),
+    k_f = factor(k, levels = ks, labels = c("0", "0.5", "1\n(observed)", "2"))
   )
 
-# ---- panel d: difference in GWL at exposure and de-exposure (Fig 3b) ---------
-# reproduces Fig 3b (per climate model) for each criterion. Built from raw
-# exposure-times: all events during the 2C overshoot that de-exposed.
-model_order <- c(
-  "MRI-ESM2-0",
-  "GISS-E2-1-G",
-  "ACCESS-ESM1-5",
-  "IPSL-CM6A-LR",
-  "CNRM-ESM2-1"
+exposure_files <- list.files(
+  here("results/species_exposure_times"),
+  pattern = ".rds",
+  full.names = TRUE
 )
 
-load_gwl_diff <- function(.ce) {
-  dir <- if (.ce == 5) {
-    here("results/species_exposure_times")
-  } else {
-    here(glue("results_sensitivity/species_exposure_times/consecutive_{.ce}"))
+exposure <- map_dfr(exposure_files, readRDS) |>
+  select(
+    model,
+    group,
+    species,
+    world_id,
+    exposure,
+    exposure_gwl,
+    deexposure_gwl
+  ) |>
+  mutate(model = as.character(model)) |>
+  left_join(overshoot |> select(model, begin_os, end_os), by = "model") |>
+  filter(exposure >= begin_os, exposure < end_os, !is.na(deexposure_gwl)) |>
+  mutate(
+    additional_cooling = deexposure_gwl - exposure_gwl,
+    realm = if_else(group == "Fishes", "tos", "tas")
+  )
+
+
+local_gap_per_model <- list()
+
+for (.model in models) {
+  os_row <- overshoot |> filter(model == .model)
+
+  for (.realm in c("tas", "tos")) {
+    rolling <- readRDS(here(glue(
+      "processed_data/climate_data/temperature_matrices_rolling_avg_20yr/{.realm}_temp_mat_{.model}.rds"
+    )))
+
+    at_overshoot_edges <- rolling |>
+      filter(year %in% c(os_row$begin_os, os_row$end_os)) |>
+      mutate(
+        temp = temp / 1000,
+        moment = if_else(
+          year == os_row$begin_os,
+          "overshoot_start",
+          "overshoot_end"
+        )
+      ) |>
+      select(world_id, moment, temp) |>
+      pivot_wider(names_from = moment, values_from = temp)
+
+    local_gap_per_model[[paste(.model, .realm)]] <- at_overshoot_edges |>
+      mutate(
+        model = .model,
+        realm = .realm,
+        local_temp_gap = overshoot_end - overshoot_start
+      )
   }
-  list.files(dir, pattern = ".rds", full.names = TRUE) |>
-    map_dfr(
-      ~ readRDS(.x) |> select(model, exposure, exposure_gwl, deexposure_gwl)
-    ) |>
-    mutate(model = as.character(model)) |>
-    left_join(os |> select(model, begin_os, end_os), by = "model") |>
-    filter(exposure >= begin_os & exposure <= end_os, !is.na(deexposure_gwl)) |>
-    mutate(ce = .ce, gwl_diff = -(exposure_gwl - deexposure_gwl)) # negative = additional cooling required
 }
 
-gwl <- map_dfr(c(5, 10, 20), load_gwl_diff) |>
-  mutate(
-    model = factor(model, levels = model_order),
-    ce = factor(ce, levels = c(5, 10, 20))
-  ) # consecutive years, on the y axis
+local_gap <- bind_rows(local_gap_per_model) |>
+  select(model, realm, world_id, local_temp_gap)
 
-# boxplot statistics per model x criterion (median, quartiles, 5th-95th), as in Fig 3b
-gwl_box <- gwl |>
-  group_by(model, ce) |>
-  summarise(
-    xmin = quantile(gwl_diff, 0.05),
-    lower = quantile(gwl_diff, 0.25),
-    middle = median(gwl_diff),
-    upper = quantile(gwl_diff, 0.75),
-    xmax = quantile(gwl_diff, 0.95),
-    .groups = "drop"
-  )
+exposed_cells <- exposure |>
+  left_join(local_gap, by = c("model", "realm", "world_id")) |>
+  mutate(model = factor(model, levels = models))
 
-# ---- theme ------------------------------------------------------------------
-th <- theme_tidybayes() +
+
+p_bar <- map(models, \(.model) {
+  if (.model == "MRI-ESM2-0") {
+    xlab <- "Interannual variability (relative to observed)"
+  } else {
+    xlab <- NULL
+  }
+
+  if (.model == "GISS-E2-1-G") {
+    ylab <- "% of exposure events"
+  } else {
+    ylab <- NULL
+  }
+
+  mech_by_model |>
+    filter(model == .model) |>
+    ggplot(aes(x = k_f, y = n_perc, fill = code)) +
+    geom_col(position = "dodge", width = 0.7) +
+    scale_fill_manual(
+      values = c("grey", "#e9942f", "#42b2e6"),
+      name = "",
+      labels = c(
+        "No de-exposure",
+        "Additional cooling not required",
+        "De-exposure required\nadditional cooling"
+      )
+    ) +
+    scale_y_continuous(
+      expand = c(0, 0),
+      labels = percent_format(),
+      breaks = seq(0, 1, 0.25),
+      limits = c(0, 1)
+    ) +
+    coord_cartesian(xlim = c(1, 4)) +
+    labs(y = ylab, x = xlab, title = .model) +
+    theme_tidybayes(base_size = 9) +
+    theme(
+      plot.margin = margin(t = 4, r = 8, b = 6, l = 9),
+      axis.title = element_text(size = 10),
+      plot.title = element_text(size = 9, face = "bold")
+    )
+})
+
+
+w_bar <- wrap_plots(p_bar) +
+  plot_layout(ncol = 1, guides = "collect") &
   theme(
-    axis.line.y = element_blank(),
-    panel.grid.major.y = element_line(linewidth = 0.2),
-    axis.title = element_text(size = 8),
-    axis.text = element_text(size = 7),
     legend.position = "bottom",
-    legend.title = element_text(size = 7.5),
-    legend.text = element_text(size = 7),
-    legend.key.size = unit(10, "pt"), # smaller colour key (text size unchanged)
-    strip.text = element_text(size = 7, face = "bold", colour = "white"),
-    strip.background = element_rect(fill = "gray62"),
-    plot.tag = element_text(size = 10, face = "bold")
-  )
+    legend.key.size = unit(0.3, "cm"),
+    legend.text = element_text(size = 6.5),
+    legend.spacing.x = unit(0.15, "cm")
+  ) &
+  guides(fill = guide_legend(nrow = 2))
 
-pa <- asym |>
-  ggplot(aes(ce, med, fill = phase)) +
-  geom_col(position = position_dodge(0.8), width = 0.7) +
-  geom_errorbar(
-    aes(ymin = lo, ymax = hi),
-    width = 0,
-    position = position_dodge(0.8),
-    linewidth = 0.3,
-    colour = "grey10"
-  ) +
-  geom_hline(
-    yintercept = 0,
-    colour = "grey55",
-    linetype = "dashed",
-    linewidth = 0.3
-  ) +
-  facet_wrap(~Group, nrow = 1) +
-  scale_fill_manual(
-    values = c("#c54673", "#4298c1"),
-    name = "Change per",
-    labels = c("0.1°C warming", "0.1°C cooling")
-  ) +
-  scale_y_continuous(labels = pct1) +
-  labs(x = NULL, y = "Change in % of\nspecies exposed") +
-  th +
-  guides(fill = guide_legend(nrow = 1))
 
-pb <- netinc |>
-  ggplot(aes(ce, med, fill = threshold)) +
-  geom_col(position = position_dodge(0.8), width = 0.7) +
-  geom_errorbar(
-    aes(ymin = lo, ymax = hi),
-    width = 0,
-    position = position_dodge(0.8),
-    linewidth = 0.3,
-    colour = "grey10"
-  ) +
-  facet_wrap(~Group, nrow = 1) +
-  scale_fill_manual(values = c("#c54673", "#715C80", "#4298c1"), name = "") +
-  scale_y_continuous(labels = pct1) +
-  labs(x = NULL, y = "Species at risk of\nsevere exposure") +
-  th +
-  guides(fill = guide_legend(nrow = 1))
+p_dens <- map(models, \(.model) {
+  if (.model == "MRI-ESM2-0") {
+    xlab <- "Difference in local warming level (°C)\nat start and end of the 2°C overshoot"
+  } else {
+    xlab <- NULL
+  }
 
-pc <- cooling |>
-  ggplot(aes(ce, med, fill = code)) +
-  geom_col(position = position_dodge(0.8), width = 0.7) +
-  geom_errorbar(
-    aes(ymin = lo, ymax = hi),
-    width = 0,
-    position = position_dodge(0.8),
-    linewidth = 0.3,
-    colour = "grey10"
-  ) +
-  facet_wrap(~Group, nrow = 1) +
-  scale_fill_manual(values = c("grey", "#e9942f", "#42b2e6"), name = "") +
-  scale_y_continuous(labels = pct1, limits = c(0, 105)) +
-  labs(x = "Consecutive years", y = "% of exposure events") +
-  th +
-  guides(fill = guide_legend(nrow = 1))
+  if (.model == "GISS-E2-1-G") {
+    ylab <- "Additional cooling required for de-exposure (°C)"
+  } else {
+    ylab <- NULL
+  }
 
-pd <- gwl |>
-  ggplot(aes(x = gwl_diff, y = ce)) +
-  stat_halfeye(
-    aes(fill = after_stat(x)),
-    fill_type = "gradient",
-    adjust = 3,
-    .width = 0,
-    justification = -0.2,
-    point_colour = NA,
-    show.legend = FALSE
-  ) +
-  geom_boxplot(
-    data = gwl_box,
-    aes(
-      xmin = xmin,
-      xlower = lower,
-      xmiddle = middle,
-      xupper = upper,
-      xmax = xmax,
-      y = ce
-    ),
-    stat = "identity",
-    inherit.aes = FALSE,
-    width = 0.25,
-    show.legend = FALSE,
-    alpha = 0.4,
-    linewidth = 0.3
-  ) +
-  geom_vline(xintercept = 0, linetype = 2, alpha = 0.5) +
-  facet_wrap(~model, nrow = 1, scales = "free_x") +
-  scale_fill_gradientn(
-    colors = c(
-      "#3a2666",
-      "#4295fc",
-      "#19d5cb",
-      "#F7F7F7",
-      "#e9962f",
-      "#ee5c13",
-      "#981105"
-    ),
-    values = scales::rescale(c(-2, -0.6, -0.3, 0, 0.15, 0.3, 0.6)),
-    limits = c(-2, 0.6)
-  ) +
-  coord_cartesian(clip = "off") +
-  scale_x_reverse(
-    expand = c(0, 0),
-    labels = label_number(drop0trailing = TRUE)
-  ) +
-  labs(
-    x = "Difference in global warming levels\nat exposure and de-exposure (°C)",
-    y = "Consecutive years"
-  ) +
-  theme_tidybayes() +
+  if (.model == "ACCESS-ESM1-5") {
+    xlim <- c(-1.23, 1.6)
+    ylim <- c(-1.25, 0.6)
+  } else {
+    xlim <- c(-1.23, 1.6)
+    ylim <- c(-1.6, 0.7)
+  }
+
+  exposed_cells |>
+    filter(model == .model) |>
+    ggplot(aes(x = local_temp_gap, y = additional_cooling)) +
+    geom_hdr(
+      aes(fill = after_stat(probs)),
+      # probs = c(0.99, 0.9, 0.75, 0.5),
+      alpha = 1,
+      n = 50,
+      method = method_kde(adjust = 4)
+    ) +
+    scale_fill_viridis_d(name = "% of exposure\nevents") +
+    geom_vline(xintercept = 0, linetype = "dashed", colour = "grey60") +
+    geom_hline(yintercept = 0, linetype = "dashed", colour = "grey60") +
+    xlim(xlim) +
+    ylim(ylim) +
+    labs(
+      x = xlab,
+      y = ylab,
+      title = ""
+    ) +
+    theme_tidybayes(base_size = 9) +
+    theme(
+      axis.title = element_text(size = 10),
+      plot.title = element_text(size = 9, face = "bold"),
+      plot.margin = margin(t = 4, r = 8, b = 6, l = 9)
+    )
+})
+
+w_dens <- wrap_plots(p_dens) +
+  plot_layout(ncol = 1, guides = "collect") &
   theme(
-    panel.grid.major.x = element_line(linewidth = 0.1),
-    axis.title = element_text(size = 8),
-    axis.text = element_text(size = 7),
-    axis.line.y = element_blank(),
-    axis.ticks.y = element_blank(),
-    strip.text = element_text(size = 7, face = "bold", colour = "white"),
-    strip.background = element_rect(fill = "gray62"),
-    plot.tag = element_text(size = 10, face = "bold")
+    legend.position = "bottom",
+    legend.key.size = unit(0.3, "cm"),
+    legend.text = element_text(size = 6.5),
+    legend.spacing.x = unit(0.15, "cm")
+  ) &
+  guides(fill = guide_legend(nrow = 2))
+
+
+p <- plot_grid(w_bar, w_dens) |>
+  ggdraw() +
+  draw_text(
+    text = glue(
+      "Add. cooling not required
+                         Local cooling faster"
+    ),
+    x = 0.68,
+    y = 0.97,
+    size = 7
+  ) +
+  draw_text(
+    text = glue(
+      "Add. cooling not required
+                           Local cooling slower"
+    ),
+    x = 0.88,
+    y = 0.97,
+    size = 7
+  ) +
+  draw_text(
+    text = glue(
+      "Add. cooling required
+                           Local cooling faster"
+    ),
+    x = 0.68,
+    y = 0.865,
+    size = 7
+  ) +
+  draw_text(
+    text = glue(
+      "Add. cooling required
+                           Local cooling slower"
+    ),
+    x = 0.88,
+    y = 0.865,
+    size = 7
   )
-
-p <- (pa / pb / pc / pd) +
-  plot_layout(heights = c(1, 1, 1, 1)) +
-  plot_annotation(tag_levels = "a")
-
 
 ggsave(
   here("figures/ED_Figure_05.jpg"),
   p,
-  width = 18,
-  height = 23,
+  width = 17,
+  height = 22,
   units = "cm",
-  dpi = 600
-)
-
-cat(
-  "\n== panel d: median difference in GWL at exposure vs de-exposure, by ce x model ==\n"
-)
-gwl_box |>
-  select(ce, model, middle) |>
-  pivot_wider(names_from = ce, values_from = middle) |>
-  as.data.frame() |>
-  print(digits = 2)
-cat(
-  "\nDONE: ED_Figure_05.R -> figures/ED_Figure_05.jpg\n"
+  dpi = 700
 )

@@ -7,7 +7,7 @@ source("code/00_Packages.R")
 # consecutive years (consecutive_elements = 5). Here the Fig 1b, 2a, 3a and 3b
 # summaries are recomputed for other consecutive_elements values.
 #
-# Tables (read by ED_Figure_05.R):
+# Tables (read by ED_Figure_03.R):
 #   tables/table_sensitivity_asymmetry.xlsx      (full per-model detail)
 #   tables/table_sensitivity_reversibility.xlsx  (2 sheets: net_increase, cooling_required)
 #

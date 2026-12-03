@@ -1,293 +1,157 @@
+# ED FIGURE 6 - additional cooling required for de-exposure, per model
 source("code/00_Packages.R")
+source("code/tibble_to_raster.R")
 
-models <- c(
-  "ACCESS-ESM1-5",
-  "CNRM-ESM2-1",
-  "IPSL-CM6A-LR",
-  "GISS-E2-1-G",
-  "MRI-ESM2-0"
-)
+models <- c("ACCESS-ESM1-5", "CNRM-ESM2-1", "GISS-E2-1-G", "IPSL-CM6A-LR", "MRI-ESM2-0")
 
-overshoot <- readRDS(here(
-  "processed_data/climate_data/overshoot_times/overshoot_times.rds"
-))
+overshoot <- readRDS(here("processed_data/climate_data/overshoot_times/overshoot_times.rds"))
 
-ks <- c(0, 0.5, 1, 2)
-diff_threshold <- 0.05
 
-classify_k <- function(.k) {
-  list.files(
-    here(glue("results/variability_experiment/species_exposure_times/k_{.k}")),
-    pattern = ".rds",
-    full.names = TRUE
-  ) |>
-    map_dfr(
-      ~ readRDS(.x) |>
-        select(
-          model,
-          group,
-          species,
-          world_id,
-          exposure,
-          exposure_gwl,
-          deexposure_gwl
-        )
-    ) |>
-    left_join(overshoot |> select(model, begin_os, end_os), by = "model") |>
-    filter(exposure >= begin_os & exposure <= end_os) |>
-    mutate(
-      gwl_diff = exposure_gwl - deexposure_gwl,
-      code = case_when(
-        gwl_diff <= diff_threshold ~ "Additional cooling not required",
-        gwl_diff > diff_threshold ~ "De-exposure required additional cooling"
-      ),
-      code = ifelse(is.na(deexposure_gwl), "No de-exposure", code),
-      k = .k
-    )
-}
+# =============================================================================
+# 1. Additional cooling required for de-exposure, per exposed grid cell.
+#    Negative value = de-exposure needed additional cooling.
+# =============================================================================
 
-mech_dat <- map_dfr(ks, classify_k)
-
-cats <- c(
-  "No de-exposure",
-  "Additional cooling not required",
-  "De-exposure required additional cooling"
-)
-
-mech_by_model <- mech_dat |>
-  group_by(model, k) |>
-  count(code) |>
-  mutate(n_perc = n / sum(n)) |>
-  ungroup() |>
-  mutate(
-    model = factor(model, levels = models),
-    code = factor(code, levels = cats),
-    k_f = factor(k, levels = ks, labels = c("0", "0.5", "1\n(observed)", "2"))
-  )
-
-exposure_files <- list.files(
-  here("results/species_exposure_times"),
-  pattern = ".rds",
-  full.names = TRUE
-)
+exposure_files <- list.files(here("results/species_exposure_times"), pattern = ".rds", full.names = TRUE)
 
 exposure <- map_dfr(exposure_files, readRDS) |>
-  select(
-    model,
-    group,
-    species,
-    world_id,
-    exposure,
-    exposure_gwl,
-    deexposure_gwl
-  ) |>
+  select(model, group, species, world_id, exposure, exposure_gwl, deexposure_gwl) |>
   mutate(model = as.character(model)) |>
-  left_join(overshoot |> select(model, begin_os, end_os), by = "model") |>
+  left_join(overshoot |> select(model, begin_os, end_os), by = "model") |>   # keep only events starting inside the 2 C overshoot that de-expose
   filter(exposure >= begin_os, exposure < end_os, !is.na(deexposure_gwl)) |>
-  mutate(
-    additional_cooling = deexposure_gwl - exposure_gwl,
-    realm = if_else(group == "Fishes", "tos", "tas")
-  )
+  mutate(additional_cooling = deexposure_gwl - exposure_gwl,
+         realm = if_else(group == "Fishes", "tos", "tas"))
 
 
-local_gap_per_model <- list()
+# =============================================================================
+# 2. Additional cooling per grid cell, per model. Only grid cells with >= 5
+#    exposed species.
+# =============================================================================
+
+cooling_per_cell <- exposure |>
+  group_by(model, realm, world_id) |>
+  summarise(additional_cooling = median(additional_cooling),
+            n_species          = n_distinct(species),
+            .groups = "drop") |>
+  filter(n_species >= 5)
+
+# world_id -> latitude, so the same cells can be binned by latitude band
+r_template <- rast()
+values(r_template) <- 1:ncell(r_template)
+names(r_template) <- "world_id"
+
+template_df <- as.data.frame(r_template, xy = TRUE) |>
+  as_tibble() |>
+  rename(lon = x, lat = y)
+
+# latitude profile: median additional cooling in 2° latitude bands, per model and
+# realm.
+cooling_by_lat <- cooling_per_cell |>
+  left_join(template_df, by = "world_id") |>
+  mutate(realm   = if_else(realm == "tos", "Ocean", "Land"),
+         lat_bin = round(lat / 2) * 2) |>
+  group_by(model, realm, lat_bin) |>
+  summarise(additional_cooling = median(additional_cooling),
+            n_cells            = n(),
+            .groups = "drop") |>
+  mutate(realm = factor(realm, levels = c("Land", "Ocean")))
+
+
+# =============================================================================
+# 3. One row per model: the map of additional cooling, with its latitude profile
+#    next to it.
+# =============================================================================
+
+world   <- st_transform(ne_countries(returnclass = "sf"), "+proj=robin")
+bbox    <- readRDS(here("raw_data/random/bbox.rds"))
+breaks  <- c(-1.4, -0.8, -0.4, -0.2, -0.1, -0.05, 0, 0.05, 0.1, 0.2, 0.4, 0.8)
+palette <- c(viridis(6, option = "H", end = 0.28), viridis(5, option = "H", begin = 0.66))
+
+model_rows <- list()
 
 for (.model in models) {
-  os_row <- overshoot |> filter(model == .model)
 
-  for (.realm in c("tas", "tos")) {
-    rolling <- readRDS(here(glue(
-      "processed_data/climate_data/temperature_matrices_rolling_avg_20yr/{.realm}_temp_mat_{.model}.rds"
-    )))
+  # --- map of additional cooling for this model ---
+  # land and ocean are rasterised separately (some coastal cells exist in both
+  # grids); ocean is drawn first, land on top.
+  raster_land <- cooling_per_cell |>
+    filter(model == .model, realm == "tas") |>
+    tibble_to_raster("additional_cooling", robin = TRUE)
 
-    at_overshoot_edges <- rolling |>
-      filter(year %in% c(os_row$begin_os, os_row$end_os)) |>
-      mutate(
-        temp = temp / 1000,
-        moment = if_else(
-          year == os_row$begin_os,
-          "overshoot_start",
-          "overshoot_end"
-        )
-      ) |>
-      select(world_id, moment, temp) |>
-      pivot_wider(names_from = moment, values_from = temp)
+  raster_ocean <- cooling_per_cell |>
+    filter(model == .model, realm == "tos") |>
+    tibble_to_raster("additional_cooling", robin = TRUE)
 
-    local_gap_per_model[[paste(.model, .realm)]] <- at_overshoot_edges |>
-      mutate(
-        model = .model,
-        realm = .realm,
-        local_temp_gap = overshoot_end - overshoot_start
-      )
+  map <- ggplot() +
+    geom_sf(data = bbox, fill = alpha("grey", 0.2), colour = NA) +
+    geom_sf(data = world, fill = "white", colour = NA) +
+    geom_spatraster(data = raster_ocean) +
+    geom_spatraster(data = raster_land) +
+    geom_sf(data = world, fill = NA, colour = "black", linewidth = 0.05) +
+    scale_fill_stepsn(colours = palette, breaks = breaks, values = scales::rescale(breaks),
+                      limits = range(breaks), na.value = NA,
+                      labels = label_number(drop0trailing = TRUE)) +
+    labs(title = .model) +
+    theme_minimal() +
+    theme(legend.position = "none",
+          axis.text  = element_blank(),
+          axis.ticks = element_blank(),
+          panel.grid = element_blank(),
+          plot.title = element_text(face = "bold", size = 9))
+
+  # --- latitude profile for this model ---
+  lat <- cooling_by_lat |>
+    filter(model == .model) |>
+    ggplot(aes(x = additional_cooling, y = lat_bin, colour = realm)) +
+    geom_point(aes(size = n_cells), alpha = 0.15, show.legend = FALSE) +
+    geom_smooth(aes(weight = n_cells), method = "loess", se = FALSE,
+                orientation = "y", span = 2, linewidth = 0.7) +
+    geom_vline(xintercept = 0, linetype = 2, alpha = 0.5, linewidth = 0.3) +
+    scale_y_continuous(breaks = seq(-80, 80, 40), limits = c(-80, 80)) +
+    scale_x_reverse(limits = c(0.3, -1.2), labels = label_number(drop0trailing = TRUE)) +
+    scale_colour_manual(values = c("Land" = "#FF6347", "Ocean" = "turquoise4"), name = "") +
+    coord_cartesian(expand = FALSE) +
+    labs(x = "Additional cooling (°C)", y = "Latitude (°)") +
+    theme_tidybayes() +
+    theme(axis.title = element_text(size = 7.5),
+          axis.text  = element_text(size = 6.5))
+
+  # show the Land/Ocean key once, on the first model only
+  if (.model == models[1]) {
+    lat <- lat +
+      theme(legend.position = "inside",
+            legend.position.inside = c(0.78, 0.16),
+            legend.text = element_text(size = 6.5),
+            legend.key.size = unit(7, "pt"),
+            legend.background = element_blank()) +
+      guides(colour = guide_legend(override.aes = list(fill = NA)))
+  } else {
+    lat <- lat + theme(legend.position = "none")
   }
+
+  model_rows[[.model]] <- plot_grid(map, lat, nrow = 1, rel_widths = c(1, 0.42))
 }
 
-local_gap <- bind_rows(local_gap_per_model) |>
-  select(model, realm, world_id, local_temp_gap)
+# shared colour bar for the maps, built once and placed at the bottom
+legend_source <- ggplot() +
+  geom_spatraster(data = tibble_to_raster(filter(cooling_per_cell, model == models[1]),
+                                          "additional_cooling", robin = TRUE)) +
+  scale_fill_stepsn(colours = palette, breaks = breaks, values = scales::rescale(breaks),
+                    limits = range(breaks), na.value = NA,
+                    labels = label_number(drop0trailing = TRUE),
+                    name = "Additional cooling required for de-exposure (°C)   ·   blue = cooling required") +
+  guides(fill = guide_colorsteps(title.position = "top", title.hjust = 0.5, even.steps = TRUE,
+                                 barwidth = unit(14, "lines"), barheight = unit(0.4, "lines"))) +
+  theme_minimal() +
+  theme(legend.position = "bottom",
+        legend.title = element_text(size = 8),
+        legend.text  = element_text(size = 6.5))
 
-exposed_cells <- exposure |>
-  left_join(local_gap, by = c("model", "realm", "world_id")) |>
-  mutate(model = factor(model, levels = models))
+cooling_legend <- get_legend(legend_source)
 
+figure_maps <- plot_grid(plot_grid(plotlist = model_rows, ncol = 1),
+                         cooling_legend,
+                         ncol = 1, rel_heights = c(1, 0.07))
 
-p_bar <- map(models, \(.model) {
-  if (.model == "MRI-ESM2-0") {
-    xlab <- "Interannual variability (relative to observed)"
-  } else {
-    xlab <- NULL
-  }
-
-  if (.model == "GISS-E2-1-G") {
-    ylab <- "% of exposure events"
-  } else {
-    ylab <- NULL
-  }
-
-  mech_by_model |>
-    filter(model == .model) |>
-    ggplot(aes(x = k_f, y = n_perc, fill = code)) +
-    geom_col(position = "dodge", width = 0.7) +
-    scale_fill_manual(
-      values = c("grey", "#e9942f", "#42b2e6"),
-      name = "",
-      labels = c(
-        "No de-exposure",
-        "Additional cooling not required",
-        "De-exposure required\nadditional cooling"
-      )
-    ) +
-    scale_y_continuous(
-      expand = c(0, 0),
-      labels = percent_format(),
-      breaks = seq(0, 1, 0.25),
-      limits = c(0, 1)
-    ) +
-    coord_cartesian(xlim = c(1, 4)) +
-    labs(y = ylab, x = xlab, title = .model) +
-    theme_tidybayes(base_size = 9) +
-    theme(
-      plot.margin = margin(t = 4, r = 8, b = 6, l = 9),
-      axis.title = element_text(size = 10),
-      plot.title = element_text(size = 9, face = "bold")
-    )
-})
-
-
-w_bar <- wrap_plots(p_bar) +
-  plot_layout(ncol = 1, guides = "collect") &
-  theme(
-    legend.position = "bottom",
-    legend.key.size = unit(0.3, "cm"),
-    legend.text = element_text(size = 6.5),
-    legend.spacing.x = unit(0.15, "cm")
-  ) &
-  guides(fill = guide_legend(nrow = 2))
-
-
-p_dens <- map(models, \(.model) {
-  if (.model == "MRI-ESM2-0") {
-    xlab <- "Difference in local warming level (°C)\nat start and end of the 2°C overshoot"
-  } else {
-    xlab <- NULL
-  }
-
-  if (.model == "GISS-E2-1-G") {
-    ylab <- "Additional cooling required for de-exposure (°C)"
-  } else {
-    ylab <- NULL
-  }
-
-  if (.model == "ACCESS-ESM1-5") {
-    xlim <- c(-1.23, 1.6)
-    ylim <- c(-1.25, 0.6)
-  } else {
-    xlim <- c(-1.23, 1.6)
-    ylim <- c(-1.6, 0.7)
-  }
-
-  exposed_cells |>
-    filter(model == .model) |>
-    ggplot(aes(x = local_temp_gap, y = additional_cooling)) +
-    geom_hdr(
-      aes(fill = after_stat(probs)),
-      # probs = c(0.99, 0.9, 0.75, 0.5),
-      alpha = 1,
-      n = 50,
-      method = method_kde(adjust = 4)
-    ) +
-    scale_fill_viridis_d(name = "% of exposure\nevents") +
-    geom_vline(xintercept = 0, linetype = "dashed", colour = "grey60") +
-    geom_hline(yintercept = 0, linetype = "dashed", colour = "grey60") +
-    xlim(xlim) +
-    ylim(ylim) +
-    labs(
-      x = xlab,
-      y = ylab,
-      title = ""
-    ) +
-    theme_tidybayes(base_size = 9) +
-    theme(
-      axis.title = element_text(size = 10),
-      plot.title = element_text(size = 9, face = "bold"),
-      plot.margin = margin(t = 4, r = 8, b = 6, l = 9)
-    )
-})
-
-w_dens <- wrap_plots(p_dens) +
-  plot_layout(ncol = 1, guides = "collect") &
-  theme(
-    legend.position = "bottom",
-    legend.key.size = unit(0.3, "cm"),
-    legend.text = element_text(size = 6.5),
-    legend.spacing.x = unit(0.15, "cm")
-  ) &
-  guides(fill = guide_legend(nrow = 2))
-
-
-p <- plot_grid(w_bar, w_dens) |>
-  ggdraw() +
-  draw_text(
-    text = glue(
-      "Add. cooling not required
-                         Local cooling faster"
-    ),
-    x = 0.68,
-    y = 0.97,
-    size = 7
-  ) +
-  draw_text(
-    text = glue(
-      "Add. cooling not required
-                           Local cooling slower"
-    ),
-    x = 0.88,
-    y = 0.97,
-    size = 7
-  ) +
-  draw_text(
-    text = glue(
-      "Add. cooling required
-                           Local cooling faster"
-    ),
-    x = 0.68,
-    y = 0.865,
-    size = 7
-  ) +
-  draw_text(
-    text = glue(
-      "Add. cooling required
-                           Local cooling slower"
-    ),
-    x = 0.88,
-    y = 0.865,
-    size = 7
-  )
-
-ggsave(
-  here("figures/ED_Figure_06.jpg"),
-  p,
-  width = 17,
-  height = 22,
-  units = "cm",
-  dpi = 700
-)
+ggsave(here("figures/ED_Figure_06.jpg"),
+       figure_maps, width = 18, height = 26, units = "cm", dpi = 600, bg = "white")

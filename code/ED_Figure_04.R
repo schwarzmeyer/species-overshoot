@@ -1,157 +1,172 @@
-# ED FIGURE 4 - additional cooling required for de-exposure, per model
-source("code/00_Packages.R")
-source("code/tibble_to_raster.R")
-
-models <- c("ACCESS-ESM1-5", "CNRM-ESM2-1", "GISS-E2-1-G", "IPSL-CM6A-LR", "MRI-ESM2-0")
-
-overshoot <- readRDS(here("processed_data/climate_data/overshoot_times/overshoot_times.rds"))
+# ED FIGURE 4 - sensitivity to consecutive_elements (5, 10 and 20 years)
+source("code/00_packages.R")
 
 
-# =============================================================================
-# 1. Additional cooling required for de-exposure, per exposed grid cell.
-#    Negative value = de-exposure needed additional cooling.
-# =============================================================================
+# load data
+gwl_thresholds <- readRDS(here(
+  "processed_data/climate_data/global_averages/gwl_thresholds.rds"
+))
 
-exposure_files <- list.files(here("results/species_exposure_times"), pattern = ".rds", full.names = TRUE)
+group_richness <- list.files(
+  here("processed_data/species_data/range_maps_grid_cells/"),
+  full.names = TRUE
+) |>
+  map_dfr(readRDS) |>
+  group_by(group) |>
+  mutate(richness = n_distinct(species)) |>
+  ungroup() |>
+  select(group, richness) |>
+  distinct()
 
-exposure <- map_dfr(exposure_files, readRDS) |>
-  select(model, group, species, world_id, exposure, exposure_gwl, deexposure_gwl) |>
-  mutate(model = as.character(model)) |>
-  left_join(overshoot |> select(model, begin_os, end_os), by = "model") |>   # keep only events starting inside the 2 C overshoot that de-expose
-  filter(exposure >= begin_os, exposure < end_os, !is.na(deexposure_gwl)) |>
-  mutate(additional_cooling = deexposure_gwl - exposure_gwl,
-         realm = if_else(group == "Fishes", "tos", "tas"))
+group_richness <- group_richness |>
+  add_row(group = "All species", richness = sum(group_richness$richness))
+
+risk_data_ce5 <- readRDS(here("results/risk/risk_thresholds_models.rds")) |>
+  mutate(consecutive_years = 5)
+
+risk_data_ce10 <- readRDS(here("results_sensitivity/risk/consecutive_10/risk_thresholds_models.rds")) |>
+  mutate(consecutive_years = 10)
+
+risk_data_ce20 <- readRDS(here("results_sensitivity/risk/consecutive_20/risk_thresholds_models.rds")) |>
+  mutate(consecutive_years = 20)
+
+risk_data <- bind_rows(risk_data_ce5, risk_data_ce10, risk_data_ce20)
+
+############# plot a -----
+
+plot_data <- risk_data |>
+  bind_rows(risk_data |> mutate(group = "All species")) |>
+  group_by(consecutive_years, group, model, threshold) |>
+  summarise(
+    p_80 = sum(range_exposed >= 0.8),
+    .groups = "drop"
+  ) |>
+  left_join(group_richness, by = "group") |>
+  mutate(
+    perc_species = p_80 / richness,
+    threshold = factor(
+      threshold,
+      levels = c(
+        paste0(seq(1.5, 3, 0.1), "w"),
+        "peak",
+        paste0(seq(3, 1.5, -0.1), "c")
+      )
+    )
+  ) |>
+  left_join(
+    gwl_thresholds |> select(model, threshold, gwl),
+    by = c("model", "threshold")
+  )
 
 
-# =============================================================================
-# 2. Additional cooling per grid cell, per model. Only grid cells with >= 5
-#    exposed species.
-# =============================================================================
+# Define which models reach each cooling threshold
+valid_models_by_threshold <- plot_data |>
+  filter(str_detect(threshold, "c")) |>
+  mutate(threshold_val = as.numeric(str_remove(threshold, "c"))) |>
+  select(consecutive_years, model, threshold_val) |>
+  distinct()
 
-cooling_per_cell <- exposure |>
-  group_by(model, realm, world_id) |>
-  summarise(additional_cooling = median(additional_cooling),
-            n_species          = n_distinct(species),
-            .groups = "drop") |>
-  filter(n_species >= 5)
+# Now filter plot_a_data to only keep model x threshold combinations
+# where the model has BOTH warming and cooling data for that threshold
+plot_data_filtered <- plot_data |>
+  mutate(threshold_val = as.numeric(str_remove(threshold, "[wc]"))) |>
+  inner_join(
+    valid_models_by_threshold,
+    by = c("consecutive_years", "model", "threshold_val")
+  ) |>
+  bind_rows(plot_data |> filter(threshold == "peak")) |>
+  mutate(
+    group = factor(
+      group,
+      levels = c(
+        "All species",
+        "Amphibians",
+        "Reptiles",
+        "Mammals",
+        "Birds",
+        "Fishes"
+      )
+    ),
+    consecutive_years = factor(
+      consecutive_years,
+      levels = c(5, 10, 20),
+      labels = c(
+        "5 consecutive years",
+        "10 consecutive years",
+        "20 consecutive years"
+      )
+    )
+  ) |>
+  filter(
+    threshold %in%
+      c(paste0(seq(1.5, 2, 0.1), "w"), "peak", paste0(seq(2, 1.5, -0.1), "c"))
+  ) |>
+  group_by(consecutive_years, group, threshold) |>
+  summarise(
+    exposed_median = median(perc_species),
+    exposed_max = max(perc_species),
+    exposed_min = min(perc_species),
+    .groups = "drop"
+  ) |>
+  mutate(
+    threshold_val = case_when(
+      str_detect(threshold, "w") ~ str_replace(threshold, "w", ""),
+      str_detect(threshold, "c") ~ str_replace(threshold, "c", ""),
+      threshold == "peak" ~ "peak"
+    )
+  )
 
-# world_id -> latitude, so the same cells can be binned by latitude band
-r_template <- rast()
-values(r_template) <- 1:ncell(r_template)
-names(r_template) <- "world_id"
-
-template_df <- as.data.frame(r_template, xy = TRUE) |>
-  as_tibble() |>
-  rename(lon = x, lat = y)
-
-# latitude profile: median additional cooling in 2° latitude bands, per model and
-# realm.
-cooling_by_lat <- cooling_per_cell |>
-  left_join(template_df, by = "world_id") |>
-  mutate(realm   = if_else(realm == "tos", "Ocean", "Land"),
-         lat_bin = round(lat / 2) * 2) |>
-  group_by(model, realm, lat_bin) |>
-  summarise(additional_cooling = median(additional_cooling),
-            n_cells            = n(),
-            .groups = "drop") |>
-  mutate(realm = factor(realm, levels = c("Land", "Ocean")))
+print(dim(plot_data_filtered))
+print(summary(plot_data_filtered[c("exposed_median", "exposed_max", "exposed_min")]))
+print(sum(is.na(plot_data_filtered)))
+print(sum(is.infinite(plot_data_filtered$exposed_median)))
 
 
-# =============================================================================
-# 3. One row per model: the map of additional cooling, with its latitude profile
-#    next to it.
-# =============================================================================
+p <- plot_data_filtered |>
+  ggplot(aes(x = threshold, y = exposed_median, fill = threshold_val)) +
+  geom_col(position = "dodge", width = 0.7, show.legend = FALSE) +
+  geom_errorbar(
+    aes(ymin = exposed_min, ymax = exposed_max),
+    width = 0,
+    position = position_dodge(width = 0.7),
+    linewidth = 0.3,
+    colour = "grey10"
+  ) +
+  scale_fill_viridis_d(option = "C", end = 0.85, begin = 0.17, alpha = 0.85) +
+  labs(x = "Global warming level °C", y = "Percentage of species exposed") +
+  scale_y_continuous(expand = c(0, 0), labels = percent_format()) +
+  scale_x_discrete(labels = c(seq(1.5, 2, 0.1), "Peak", seq(2, 1.5, -0.1))) +
+  theme_tidybayes() +
+  coord_cartesian(clip = "off") +
+  theme(
+    legend.position = "inside",
+    legend.position.inside = c(0.85, -0.1),
+    legend.direction = "horizontal",
+    legend.key.height = unit(10, "pt"),
+    legend.key.width = unit(10, "pt"),
+    legend.key.spacing.y = unit(4, "pt"),
+    legend.text = element_text(size = 10),
+    axis.line.y = element_blank(),
+    axis.ticks.y = element_blank(),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(size = 7, angle = 0, vjust = 0.5),
+    axis.title = element_text(size = 10),
+    panel.grid.major.y = element_line(linewidth = 0.13),
+    panel.grid.minor.y = element_line(linewidth = 0.13),
+    panel.spacing.y = unit(1.2, "lines"),
+    strip.text = element_text(size = 9, face = "bold", colour = "white"),
+    strip.background = element_rect(fill = "gray62"),
+    plot.margin = margin(b = 1, r = 1, t = 1.5, l = 1, unit = "line")
+  ) +
+  theme(legend.justification = c(0.9, 1.05)) +
+  facet_grid(group ~ consecutive_years)
 
-world   <- st_transform(ne_countries(returnclass = "sf"), "+proj=robin")
-bbox    <- readRDS(here("raw_data/random/bbox.rds"))
-breaks  <- c(-1.4, -0.8, -0.4, -0.2, -0.1, -0.05, 0, 0.05, 0.1, 0.2, 0.4, 0.8)
-palette <- c(viridis(6, option = "H", end = 0.28), viridis(5, option = "H", begin = 0.66))
+p
 
-model_rows <- list()
-
-for (.model in models) {
-
-  # --- map of additional cooling for this model ---
-  # land and ocean are rasterised separately (some coastal cells exist in both
-  # grids); ocean is drawn first, land on top.
-  raster_land <- cooling_per_cell |>
-    filter(model == .model, realm == "tas") |>
-    tibble_to_raster("additional_cooling", robin = TRUE)
-
-  raster_ocean <- cooling_per_cell |>
-    filter(model == .model, realm == "tos") |>
-    tibble_to_raster("additional_cooling", robin = TRUE)
-
-  map <- ggplot() +
-    geom_sf(data = bbox, fill = alpha("grey", 0.2), colour = NA) +
-    geom_sf(data = world, fill = "white", colour = NA) +
-    geom_spatraster(data = raster_ocean) +
-    geom_spatraster(data = raster_land) +
-    geom_sf(data = world, fill = NA, colour = "black", linewidth = 0.05) +
-    scale_fill_stepsn(colours = palette, breaks = breaks, values = scales::rescale(breaks),
-                      limits = range(breaks), na.value = NA,
-                      labels = label_number(drop0trailing = TRUE)) +
-    labs(title = .model) +
-    theme_minimal() +
-    theme(legend.position = "none",
-          axis.text  = element_blank(),
-          axis.ticks = element_blank(),
-          panel.grid = element_blank(),
-          plot.title = element_text(face = "bold", size = 9))
-
-  # --- latitude profile for this model ---
-  lat <- cooling_by_lat |>
-    filter(model == .model) |>
-    ggplot(aes(x = additional_cooling, y = lat_bin, colour = realm)) +
-    geom_point(aes(size = n_cells), alpha = 0.15, show.legend = FALSE) +
-    geom_smooth(aes(weight = n_cells), method = "loess", se = FALSE,
-                orientation = "y", span = 2, linewidth = 0.7) +
-    geom_vline(xintercept = 0, linetype = 2, alpha = 0.5, linewidth = 0.3) +
-    scale_y_continuous(breaks = seq(-80, 80, 40), limits = c(-80, 80)) +
-    scale_x_reverse(limits = c(0.3, -1.2), labels = label_number(drop0trailing = TRUE)) +
-    scale_colour_manual(values = c("Land" = "#FF6347", "Ocean" = "turquoise4"), name = "") +
-    coord_cartesian(expand = FALSE) +
-    labs(x = "Additional cooling (°C)", y = "Latitude (°)") +
-    theme_tidybayes() +
-    theme(axis.title = element_text(size = 7.5),
-          axis.text  = element_text(size = 6.5))
-
-  # show the Land/Ocean key once, on the first model only
-  if (.model == models[1]) {
-    lat <- lat +
-      theme(legend.position = "inside",
-            legend.position.inside = c(0.78, 0.16),
-            legend.text = element_text(size = 6.5),
-            legend.key.size = unit(7, "pt"),
-            legend.background = element_blank()) +
-      guides(colour = guide_legend(override.aes = list(fill = NA)))
-  } else {
-    lat <- lat + theme(legend.position = "none")
-  }
-
-  model_rows[[.model]] <- plot_grid(map, lat, nrow = 1, rel_widths = c(1, 0.42))
-}
-
-# shared colour bar for the maps, built once and placed at the bottom
-legend_source <- ggplot() +
-  geom_spatraster(data = tibble_to_raster(filter(cooling_per_cell, model == models[1]),
-                                          "additional_cooling", robin = TRUE)) +
-  scale_fill_stepsn(colours = palette, breaks = breaks, values = scales::rescale(breaks),
-                    limits = range(breaks), na.value = NA,
-                    labels = label_number(drop0trailing = TRUE),
-                    name = "Additional cooling required for de-exposure (°C)   ·   blue = cooling required") +
-  guides(fill = guide_colorsteps(title.position = "top", title.hjust = 0.5, even.steps = TRUE,
-                                 barwidth = unit(14, "lines"), barheight = unit(0.4, "lines"))) +
-  theme_minimal() +
-  theme(legend.position = "bottom",
-        legend.title = element_text(size = 8),
-        legend.text  = element_text(size = 6.5))
-
-cooling_legend <- get_legend(legend_source)
-
-figure_maps <- plot_grid(plot_grid(plotlist = model_rows, ncol = 1),
-                         cooling_legend,
-                         ncol = 1, rel_heights = c(1, 0.07))
-
-ggsave(here("figures/ED_Figure_04.jpg"),
-       figure_maps, width = 18, height = 26, units = "cm", dpi = 600, bg = "white")
+ggsave(
+  filename = here("figures/ED_Figure_04.jpg"),
+  p,
+  width = 8,
+  height = 8,
+  dpi = 800
+)
